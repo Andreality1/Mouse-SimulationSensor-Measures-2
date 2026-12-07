@@ -1,0 +1,134 @@
+// SimulationSensor_LinkTemplate_1_0 - ADD-ON, the measurement link (a .txt file: Unity does not compile it).
+//
+// What it is: the members a simulation Main script needs so number panels, rulers and Measurement T's can read its
+// sizes (ISimulationSensor_1_0, in SimulationSensor_Link_1_0.cs). Steps: SimulationSensor_AddOn_Steps_1_0.md, step 3.
+//
+// How to use:
+//   1. On the class line of your Main script add  ", ISimulationSensor_1_0"
+//        public class Main_SimulationSensor_XX_0 : MonoBehaviour, ISimulationSensor_1_0
+//   2. Paste EVERYTHING below the line of dashes inside the class (e.g. just above the Start() method).
+//   3. It reads these fields of the Main script, which every Main_SimulationSensor from 16_0 on already has:
+//        patchCenter, mouseStartXZ, _lastMousePos, _hasLastMousePos, _camera, surfaceToLensMM, sensorToSurfaceMM,
+//        surfaceToChipTopMM, housingOutsideSizeMM, lensDiameterMM, sensorSize, fieldOfViewMM, gapMM,
+//        floorUndersideHeightMM, shieldBottomHeightMM, ledWindowHeightMM, ledAngleDeg, ledBodySizeMM
+//      and one field from the depth-mix add-on:  _depthMixActive  (step 2 of the steps file adds it).
+//   4. To measure a new part: add its name at the END of SimulationMeasure (SimulationSensor_Link_1_0.cs), then add a
+//      "case" for it in GetMeasurement (its two end points, scene mm) and in GetMeasurementOutward (its outside side).
+//
+// Points are in scene mm (Unity units x 10), at the current mouse position, so everything follows the mouse.
+// ----------------------------------------------------------------------------------------------------------------
+    public Camera ViewCamera
+    {
+        get { if (_camera == null) _camera = GetComponent<Camera>(); return _camera; }
+    }
+
+    public bool GameObjectsActive => _depthMixActive && isActiveAndEnabled;   // _depthMixActive = what SimulationSensor_DepthMix_1_0.Bind returned this frame
+
+    // Paper spot under the lens center (scene mm): the sensor axis at the surface's mean height.
+    public Vector3 SensorAxisSpotMM
+    {
+        get
+        {
+            Vector2 m = _hasLastMousePos ? _lastMousePos : mouseStartXZ;
+            return new Vector3(m.x, patchCenter.y, m.y);
+        }
+    }
+
+    // Ruler 1_0: the two end points of a simulation size (scene mm). Returns its short name for the label.
+    public string GetMeasurement(SimulationMeasure m, out Vector3 a, out Vector3 b)
+    {
+        Vector3 s = SensorAxisSpotMM;
+        Vector3 up = Vector3.up;
+        float lensY = s.y + Mathf.Max(surfaceToLensMM, 0.1f);          // lens center (= surface + a)
+        float sensorY = s.y + sensorToSurfaceMM;
+        float topY = s.y + surfaceToChipTopMM;
+        float hw = housingOutsideSizeMM.x * 0.5f, hd = housingOutsideSizeMM.y * 0.5f;
+        LedFrame(out Vector3 ledRel, out _, out _, out _);
+        Vector3 led = s + ledRel;                                         // LED window center (fresh from the Inspector values)
+        switch (m)
+        {
+            case SimulationMeasure.SurfaceToLens_a:     a = s; b = new Vector3(s.x, lensY, s.z); return "a";
+            case SimulationMeasure.SensorToSurface_2a:  a = s; b = s + up * sensorToSurfaceMM; return "Surface to sensor (2a)";
+            case SimulationMeasure.LensToSurfaceGap:    a = s; b = s + up * gapMM; return "Gap";
+            case SimulationMeasure.SurfaceToChipTop:    a = s; b = s + up * surfaceToChipTopMM; return "Surface to chip top";
+            case SimulationMeasure.LensDiameter:
+            {
+                float r = Mathf.Max(lensDiameterMM, 0.001f) * 0.5f;
+                a = new Vector3(s.x - r, lensY, s.z); b = new Vector3(s.x + r, lensY, s.z); return "Lens D";
+            }
+            case SimulationMeasure.SensorWidthX:
+                a = new Vector3(s.x - sensorSize.x * 0.5f, sensorY, s.z - sensorSize.y * 0.5f);
+                b = new Vector3(s.x + sensorSize.x * 0.5f, sensorY, s.z - sensorSize.y * 0.5f); return "Sensor X";
+            case SimulationMeasure.SensorDepthZ:
+                a = new Vector3(s.x - sensorSize.x * 0.5f, sensorY, s.z - sensorSize.y * 0.5f);
+                b = new Vector3(s.x - sensorSize.x * 0.5f, sensorY, s.z + sensorSize.y * 0.5f); return "Sensor Z";
+            case SimulationMeasure.FieldOfViewX:
+                a = new Vector3(s.x - fieldOfViewMM.x * 0.5f, s.y, s.z); b = new Vector3(s.x + fieldOfViewMM.x * 0.5f, s.y, s.z); return "Field of view X";
+            case SimulationMeasure.FieldOfViewZ:
+                a = new Vector3(s.x, s.y, s.z - fieldOfViewMM.y * 0.5f); b = new Vector3(s.x, s.y, s.z + fieldOfViewMM.y * 0.5f); return "Field of view Z";
+            case SimulationMeasure.HousingWidthX:
+                a = new Vector3(s.x - hw, topY, s.z - hd); b = new Vector3(s.x + hw, topY, s.z - hd); return "Housing X";
+            case SimulationMeasure.HousingDepthZ:
+                a = new Vector3(s.x - hw, topY, s.z - hd); b = new Vector3(s.x - hw, topY, s.z + hd); return "Housing Z";
+            case SimulationMeasure.HousingHeight:
+                a = new Vector3(s.x + hw, s.y + floorUndersideHeightMM, s.z); b = new Vector3(s.x + hw, topY, s.z); return "Housing height";
+            case SimulationMeasure.ShieldBottomHeight:
+                a = new Vector3(s.x, s.y, s.z + hd); b = new Vector3(s.x, s.y + Mathf.Max(shieldBottomHeightMM, 0.0f), s.z + hd); return "Shield bottom";
+            case SimulationMeasure.LedWindowHeight:     a = new Vector3(led.x, s.y, led.z); b = led; return "LED height";
+            case SimulationMeasure.LedDistanceFromAxis: a = s; b = new Vector3(s.x, s.y, led.z); return "LED to axis";
+            case SimulationMeasure.LedBodyLength:       LedEdge(0, out a, out b); return "LED length";
+            case SimulationMeasure.LedBodyWidth:        LedEdge(1, out a, out b); return "LED width";
+            case SimulationMeasure.LedBodyHeight:       LedEdge(2, out a, out b); return "LED height";
+            default:                          a = led; b = s; return "LED to spot";
+        }
+    }
+
+    // The LED frame, computed fresh from the Inspector values (same math as UpdateLedDesign). The labels use this
+    // instead of the cached _led* fields, which only refresh while rendering or after an Inspector edit, so they
+    // can be stale in edit mode (e.g. right after Unity recompiles) and put the labels in the wrong place.
+    private void LedFrame(out Vector3 windowRel, out Vector3 aim, out Vector3 axisL, out Vector3 axisW)
+    {
+        float h = Mathf.Max(ledWindowHeightMM, 0.05f);
+        float ang = Mathf.Clamp(ledAngleDeg, 1.0f, 89.0f) * Mathf.Deg2Rad;
+        windowRel = new Vector3(0.0f, h, h / Mathf.Tan(ang));
+        aim = (-windowRel).normalized;
+        axisL = Vector3.right;
+        axisW = Vector3.Cross(aim, axisL).normalized;
+    }
+
+    // LED body edges (scene mm), built from the same frame the shader draws the LED box with:
+    // front face (window) at the window center, length along axisL (+X), width along axisW, height back along -aim.
+    // axisW points mostly DOWN, so "upper" edges are on the -axisW side.
+    //   0 = length: upper front edge (label ABOVE the LED)
+    //   1 = width:  front edge on the +X end (label to the RIGHT, +X)
+    //   2 = height: upper edge on the -X end, front to back (label to the LEFT, -X)
+    private void LedEdge(int which, out Vector3 a, out Vector3 b)
+    {
+        LedFrame(out Vector3 rel, out Vector3 aim, out Vector3 axisL, out Vector3 axisW);
+        Vector3 w = SensorAxisSpotMM + rel;
+        float hl = Mathf.Max(ledBodySizeMM.x, 0.01f) * 0.5f;
+        float hw = Mathf.Max(ledBodySizeMM.y, 0.01f) * 0.5f;
+        float depth = Mathf.Max(ledBodySizeMM.z, 0.01f);
+        Vector3 upperFront = w - axisW * hw;
+        switch (which)
+        {
+            case 0:  a = upperFront - axisL * hl; b = upperFront + axisL * hl; break;
+            case 1:  a = w + axisL * hl - axisW * hw; b = w + axisL * hl + axisW * hw; break;
+            default: a = upperFront - axisL * hl; b = a - aim * depth; break;
+        }
+    }
+
+    // Where the label of an LED side goes: straight out of ONE face, never toward the front (the camera side),
+    // so from the front each number sits beside its own side instead of in front of the LED.
+    //   length -> up (out of the top face)   width -> +X (out of the right end)   height -> -X (out of the left end)
+    public Vector3 GetMeasurementOutward(SimulationMeasure m)
+    {
+        LedFrame(out _, out _, out Vector3 axisL, out Vector3 axisW);
+        switch (m)
+        {
+            case SimulationMeasure.LedBodyLength: return -axisW;
+            case SimulationMeasure.LedBodyWidth:  return axisL;
+            case SimulationMeasure.LedBodyHeight: return -axisL;
+            default:                              return Vector3.zero;
+        }
+    }
